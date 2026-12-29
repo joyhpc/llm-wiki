@@ -10,6 +10,18 @@ from llm_wiki.core.lint import lint_dual_wiki
 from llm_wiki.utils.init_wiki import init_wiki_structure
 import os
 
+
+def _echo(message: str, *, err: bool = False) -> None:
+    """Keep terminal text readable without changing the caller's stream encoding."""
+    try:
+        click.echo(message, err=err)
+    except UnicodeEncodeError as exc:
+        # Legacy consoles can usually display the text but not the status icons.
+        text = message.replace("✓", "[OK]").replace("✗", "[X]").replace("⚠️", "[!]")
+        text = text.encode(exc.encoding, errors="backslashreplace").decode(exc.encoding)
+        click.echo(text, err=err)
+
+
 @click.group()
 def cli():
     """LLM Wiki - 基于 Karpathy gist 的知识管理系统"""
@@ -26,7 +38,7 @@ def init():
     # 创建 raw 目录
     (base_path / 'raw' / 'assets').mkdir(parents=True, exist_ok=True)
 
-    click.echo('✓ Wiki 和 Personal 目录结构已初始化')
+    _echo('✓ Wiki 和 Personal 目录结构已初始化')
 
 @cli.command()
 @click.argument('target_or_file')
@@ -49,7 +61,7 @@ def ingest(target_or_file, file):
         source_path = file
 
     if target not in ['wiki', 'personal']:
-        click.echo(f'错误: target 必须是 wiki 或 personal，收到: {target}', err=True)
+        _echo(f'错误: target 必须是 wiki 或 personal，收到: {target}', err=True)
         raise click.Abort()
 
     config = _load_config()
@@ -57,7 +69,7 @@ def ingest(target_or_file, file):
 
     source_file = Path(source_path)
     if not source_file.exists():
-        click.echo(f'错误: 文件不存在: {source_file}', err=True)
+        _echo(f'错误: 文件不存在: {source_file}', err=True)
         raise click.Abort()
 
     wiki_dir = Path.cwd() / target
@@ -66,7 +78,7 @@ def ingest(target_or_file, file):
 
     result = ingest_document(source_file, wiki_dir, index_file, log_file, llm)
 
-    click.echo(f'✓ 处理 {source_file.name}，创建 {len(result["pages"])} 个页面')
+    _echo(f'✓ 处理 {source_file.name}，创建 {len(result["pages"])} 个页面')
 
 @cli.command()
 @click.argument('question')
@@ -77,11 +89,11 @@ def query(question):
     base_path = Path.cwd()
 
     result = query_wiki_auto(question, base_path, llm)
-    click.echo(f"\n{result['answer']}\n")
+    _echo(f"\n{result['answer']}\n")
     if result['sources']:
-        click.echo("来源:")
+        _echo("来源:")
         for source in result['sources']:
-            click.echo(f"  - {source}")
+            _echo(f"  - {source}")
 
 @cli.command()
 @click.argument('keyword')
@@ -92,13 +104,13 @@ def search(keyword):
 
     results = search_wiki(wiki_dir, keyword, max_results=config['search']['max_results'])
     if not results:
-        click.echo('未找到结果')
+        _echo('未找到结果')
         return
 
-    click.echo(f'找到 {len(results)} 个结果:\n')
+    _echo(f'找到 {len(results)} 个结果:\n')
     for r in results:
-        click.echo(f"{r['file']}:{r['line']}")
-        click.echo(f"  {r['content']}\n")
+        _echo(f"{r['file']}:{r['line']}")
+        _echo(f"  {r['content']}\n")
 
 @cli.command()
 def lint():
@@ -107,12 +119,12 @@ def lint():
 
     issues = lint_dual_wiki(base_path)
     if not issues:
-        click.echo('✓ Wiki 和 Personal 健康状况良好')
+        _echo('✓ Wiki 和 Personal 健康状况良好')
         return
 
-    click.echo(f'发现 {len(issues)} 个问题:\n')
+    _echo(f'发现 {len(issues)} 个问题:\n')
     for issue in issues:
-        click.echo(f'  {issue}')
+        _echo(f'  {issue}')
 
 @cli.command()
 @click.argument('target', type=click.Choice(['wiki', 'personal']))
@@ -134,45 +146,45 @@ def merge(target, category, threshold, auto_merge):
     wiki_dir = base_path / target
 
     if not wiki_dir.exists():
-        click.echo(f'错误: {target}/ 不存在', err=True)
+        _echo(f'错误: {target}/ 不存在', err=True)
         return
 
     config = _load_config()
     llm = _create_llm(config)
 
-    click.echo(f'正在查找 {target}/{category}/ 中的相似页面...')
+    _echo(f'正在查找 {target}/{category}/ 中的相似页面...')
     similar_pairs = find_similar_pages(wiki_dir, category, llm, threshold)
 
     if not similar_pairs:
-        click.echo('✓ 未发现相似页面')
+        _echo('✓ 未发现相似页面')
         return
 
-    click.echo(f'\n发现 {len(similar_pairs)} 对相似页面')
+    _echo(f'\n发现 {len(similar_pairs)} 对相似页面')
 
     # 优化合并顺序
     merge_tasks = optimize_merge_order(similar_pairs)
-    click.echo(f'优化后：{len(merge_tasks)} 个合并任务\n')
+    _echo(f'优化后：{len(merge_tasks)} 个合并任务\n')
 
     for primary, secondaries in merge_tasks[:10]:
-        click.echo(f'  {primary} ← {", ".join(secondaries[:3])}{"..." if len(secondaries) > 3 else ""}')
+        _echo(f'  {primary} ← {", ".join(secondaries[:3])}{"..." if len(secondaries) > 3 else ""}')
 
     if not auto_merge:
-        click.echo('\n使用 --auto-merge 标志自动合并这些页面')
+        _echo('\n使用 --auto-merge 标志自动合并这些页面')
         return
 
     # 自动合并
-    click.echo('\n开始合并...')
+    _echo('\n开始合并...')
     merged_count = 0
 
     for primary, secondaries in merge_tasks:
-        click.echo(f'\n合并到 {primary}（{len(secondaries)} 个页面）...')
+        _echo(f'\n合并到 {primary}（{len(secondaries)} 个页面）...')
 
         primary_path = f'{category}/{primary}'
         primary_file = wiki_dir / primary_path
 
         # 检查主页面是否存在
         if not primary_file.exists():
-            click.echo(f'  ⚠️ 跳过：主页面 {primary} 不存在')
+            _echo(f'  ⚠️ 跳过：主页面 {primary} 不存在')
             continue
 
         # 逐个合并次页面
@@ -182,7 +194,7 @@ def merge(target, category, threshold, auto_merge):
 
             # 检查次页面是否存在
             if not secondary_file.exists():
-                click.echo(f'  ⚠️ 跳过：{secondary} 已不存在')
+                _echo(f'  ⚠️ 跳过：{secondary} 已不存在')
                 continue
 
             # 合并内容
@@ -203,12 +215,12 @@ def merge(target, category, threshold, auto_merge):
                     secondary_file.unlink()
 
                 merged_count += 1
-                click.echo(f'  ✓ 已合并 {secondary}')
+                _echo(f'  ✓ 已合并 {secondary}')
 
             except Exception as e:
-                click.echo(f'  ✗ 合并 {secondary} 失败: {e}')
+                _echo(f'  ✗ 合并 {secondary} 失败: {e}')
 
-    click.echo(f'\n✓ 完成！成功合并了 {merged_count} 个页面')
+    _echo(f'\n✓ 完成！成功合并了 {merged_count} 个页面')
 
 @cli.command()
 @click.argument('target', type=click.Choice(['wiki', 'personal']))
@@ -226,27 +238,27 @@ def references(target, page):
     wiki_dir = base_path / target
 
     if not wiki_dir.exists():
-        click.echo(f'错误: {target}/ 不存在', err=True)
+        _echo(f'错误: {target}/ 不存在', err=True)
         return
 
     summary = cascade_update_summary(wiki_dir, page)
 
     if summary['total_references'] == 0:
-        click.echo(f'✓ 没有页面引用 {page}')
+        _echo(f'✓ 没有页面引用 {page}')
         return
 
-    click.echo(f'\n{page} 被 {summary["total_references"]} 个页面引用:\n')
+    _echo(f'\n{page} 被 {summary["total_references"]} 个页面引用:\n')
 
     for category, pages in summary['by_category'].items():
-        click.echo(f'\n{category.title()}:')
+        _echo(f'\n{category.title()}:')
         for p in pages:
-            click.echo(f'  - {p}')
+            _echo(f'  - {p}')
 
 def _load_config():
     """加载配置文件"""
     config_file = Path('config.yaml')
     if not config_file.exists():
-        click.echo('错误: config.yaml 不存在', err=True)
+        _echo('错误: config.yaml 不存在', err=True)
         raise click.Abort()
 
     with open(config_file) as f:
